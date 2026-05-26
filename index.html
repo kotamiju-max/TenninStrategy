@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>テニス戦略アプリ</title>
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">Singles Opponent Analyzer</p>
+      <h1>テニス戦略アプリ</h1>
+      <p class="lead">相手の特徴を観察し、自動分類・苦手コース・サーブ傾向・勝ち筋・危険パターンまで整理する半AIコーチ型メモ。</p>
+    </div>
+    <div class="hero-card">
+      <span id="profileCount">0</span>
+      <small>保存済み選手</small>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel side">
+      <div class="toolbar">
+        <button id="newBtn" class="primary">＋ 新規分析</button>
+      </div>
+      <input id="searchInput" class="search" placeholder="選手名・大会名で検索" />
+      <div id="profileList" class="profile-list"></div>
+      <div class="hint">
+        <b>使い方</b><br>
+        試合前・試合中・試合後に気づいたことを選択。保存はこの端末のブラウザ内に残ります。
+      </div>
+    </aside>
+
+    <section class="panel editor">
+      <div class="topline">
+        <div class="field grow">
+          <label>選手名</label>
+          <input id="playerName" placeholder="例：山田 太郎" />
+        </div>
+        <div class="field">
+          <label>日付</label>
+          <input id="matchDate" type="date" />
+        </div>
+        <div class="field">
+          <label>大会・会場</label>
+          <input id="eventName" placeholder="例：横浜市民大会" />
+        </div>
+      </div>
+
+      <div class="scoreboard">
+        <div><span id="attackScore">0</span><small>攻撃圧</small></div>
+        <div><span id="defenseScore">0</span><small>守備粘度</small></div>
+        <div><span id="mentalScore">0</span><small>メンタル圧</small></div>
+        <div><span id="targetScore">0</span><small>狙い目</small></div>
+      </div>
+
+      <section class="section coach-board">
+        <div class="coach-card type-card"><small>タイプ自動分類</small><b id="autoType">未分類</b></div>
+        <div class="coach-card"><small>苦手コース分析</small><b id="weakCourses">未検出</b></div>
+        <div class="coach-card wide"><small>この相手への勝ち筋</small><p id="winPath"></p></div>
+        <div class="coach-card danger-card wide"><small>危険パターン警告</small><p id="dangerAlert"></p></div>
+      </section>
+
+      <section class="section">
+        <h2>サーブ傾向ヒートマップ</h2>
+        <div id="serveHeatmap" class="serve-map"></div>
+      </section>
+
+      <div id="sections"></div>
+
+      <section class="section notes-grid">
+        <div>
+          <h2>観察メモ</h2>
+          <textarea id="notes" placeholder="例：バック側に深く集めると浅くなる。フォアは逆クロスが強い。"></textarea>
+        </div>
+        <div>
+          <h2>こちらの作戦</h2>
+          <textarea id="plan" placeholder="例：序盤はバック深め→浅くなったらフォア側オープンへ展開。"></textarea>
+        </div>
+      </section>
+
+      <section class="section advice">
+        <div class="section-title">
+          <h2>自動分析コメント</h2>
+          <button id="copySummaryBtn">コピー</button>
+        </div>
+        <div id="autoAdvice" class="advice-box"></div>
+      </section>
+
+      <div class="actions">
+        <button id="saveBtn" class="primary">保存</button>
+        <button id="exportBtn">JSON出力</button>
+        <label class="importLabel">JSON読込<input id="importInput" type="file" accept="application/json" hidden /></label>
+        <button id="deleteBtn" class="danger">削除</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>作戦の合言葉：評価モードではなく、観察モード。</footer>
+  <script src="app.js"></script>
+
+<script id="tennisStrategySafeDisplayPatch">
+(function(){
+  function cleanPersonalText(){
+    document.querySelectorAll('*').forEach(function(el){
+      if(el.children.length === 0 && el.textContent){
+        el.textContent = el.textContent
+          .replace(/光太郎さん向け一言[:：]?/g,'')
+          .replace(/光太郎さん向け/g,'')
+          .replace(/光太郎さん/g,'あなた');
+      }
+    });
+  }
+
+  function hideIfOnlyInitialComment(id){
+    var el = document.getElementById(id);
+    if(!el) return;
+    var txt = (el.textContent || '').trim();
+    var initialComments = [
+      '序盤は2ゲーム観察。浅くなった球を記録し、効いたパターンを中盤から反復。',
+      '序盤は2ゲーム観察。浅くなるサイド、苦しい時の逃げ球、2ndサーブの癖を優先して採取',
+      '大きな危険パターンは未検出。情報追加で精度が上がります。'
+    ];
+    if(!txt || initialComments.indexOf(txt) >= 0){
+      var card = el.closest ? el.closest('.coach-card') : null;
+      if(card) card.style.display = 'none';
+      else el.style.display = 'none';
+    }else{
+      var card2 = el.closest ? el.closest('.coach-card') : null;
+      if(card2) card2.style.display = '';
+      else el.style.display = '';
+    }
+  }
+
+  function apply(){
+    cleanPersonalText();
+    hideIfOnlyInitialComment('winPath');
+    hideIfOnlyInitialComment('dangerAlert');
+  }
+
+  document.addEventListener('DOMContentLoaded', apply);
+  window.addEventListener('load', apply);
+  document.addEventListener('input', function(){ setTimeout(apply, 50); });
+  document.addEventListener('change', function(){ setTimeout(apply, 50); });
+  document.addEventListener('click', function(){ setTimeout(apply, 50); });
+})();
+</script>
+
+
+<script id="winPathExactSentenceFix">
+(function(){
+  function apply(){
+    var el = document.getElementById('winPath');
+    if(!el) return;
+    var txt = (el.textContent || '').trim();
+    if(txt === '序盤は2ゲーム観察。浅くなるサイド、苦しい時の逃げ球、2ndサーブの癖を優先して採取' || txt.indexOf('序盤は2ゲーム観察。浅くなるサイド、苦しい時の逃げ球、2ndサーブの癖を優先して採取') === 0){
+      var card = el.closest ? el.closest('.coach-card') : null;
+      if(card) card.style.display = 'none';
+      else el.style.display = 'none';
+    }
+  }
+  document.addEventListener('DOMContentLoaded', apply);
+  window.addEventListener('load', apply);
+  document.addEventListener('input', function(){ setTimeout(apply, 50); });
+  document.addEventListener('change', function(){ setTimeout(apply, 50); });
+  document.addEventListener('click', function(){ setTimeout(apply, 50); });
+  setTimeout(apply, 300);
+  setTimeout(apply, 1000);
+})();
+</script>
+
+
+<script id="publicAdviceLineFix">
+(function(){
+  const oldAdviceTexts = [
+    '■：評価しない。観察する。相手の通信規格を見つけて、淡々と窒息させる',
+    '評価しない。観察する。相手の通信規格を見つけて、淡々と窒息させる'
+  ];
+  const neutralAdvice = '■プレー方針：相手の特徴を観察し、効果のあるパターンを落ち着いて選択する。';
+
+  function hasAnyUserInput(){
+    const controls = Array.from(document.querySelectorAll('input, textarea, select'));
+    return controls.some(function(el){
+      if(el.type === 'checkbox' || el.type === 'radio') return el.checked;
+      const val = (el.value || '').trim();
+      if(!val) return false;
+      return !['未入力','選択してください',''].includes(val);
+    });
+  }
+
+  function cleanAdvice(){
+    const hasInput = hasAnyUserInput();
+
+    document.querySelectorAll('*').forEach(function(el){
+      if(el.children.length !== 0) return;
+      let txt = (el.textContent || '').trim();
+      if(!txt) return;
+
+      oldAdviceTexts.forEach(function(oldText){
+        if(txt.includes(oldText)){
+          el.textContent = hasInput ? neutralAdvice : '';
+        }
+      });
+
+      txt = (el.textContent || '').trim();
+
+      if(!hasInput && txt === neutralAdvice){
+        el.textContent = '';
+      }
+
+      if(!hasInput && txt === '■プレー方針：'){
+        el.textContent = '';
+      }
+    });
+
+    // If the advice is inside a pre/textarea-like output block, replace within the whole text.
+    document.querySelectorAll('pre, textarea, div, p').forEach(function(el){
+      let txt = el.textContent || '';
+      if(!txt) return;
+      oldAdviceTexts.forEach(function(oldText){
+        if(txt.includes(oldText)){
+          el.textContent = txt.replace(oldText, hasInput ? neutralAdvice : '');
+        }
+      });
+      if(!hasInput && el.textContent && el.textContent.includes(neutralAdvice)){
+        el.textContent = el.textContent.replace(neutralAdvice, '').replace(/\n{3,}/g, '\n\n').trim();
+      }
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', cleanAdvice);
+  window.addEventListener('load', cleanAdvice);
+  document.addEventListener('input', function(){ setTimeout(cleanAdvice, 50); });
+  document.addEventListener('change', function(){ setTimeout(cleanAdvice, 50); });
+  document.addEventListener('click', function(){ setTimeout(cleanAdvice, 50); });
+  setTimeout(cleanAdvice, 300);
+  setTimeout(cleanAdvice, 1000);
+})();
+</script>
+
+</body>
+</html>
